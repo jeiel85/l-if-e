@@ -170,3 +170,15 @@
   .event-effects .stat-delta { font-size: 9px; }
 }
 @media(prefers-reduced-motion:reduce) { .stat-track>span { transition: none; } }
+
+/* 긴 삶(수백~수천 주)의 기록: 화면 밖 항목은 그리지 않는다. 사건 창을 열고 닫을 때마다
+   전체 목록의 스타일·배치를 다시 계산하던 비용을 줄인다(#5 측정, docs/verification-perf.md). */
+.life-history > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+/* content-visibility는 항목 밖을 잘라 내므로, 항목 사이 연결선을 각 항목 안에서 이어 그린다:
+   위 항목은 표시점 아래부터 끝까지, 아래 항목은 처음부터 표시점까지(기존 선과 같은 위치). */
+.life-history > li:not(:last-child):before { bottom: 0; }
+.life-history > li:not(:first-child):after { content: ''; position: absolute; left: 14px; top: 0; height: 23px; width: 1px; background: var(--line); }
+@media(max-width:680px) { .life-history > li:not(:first-child):after { left: 12px; } }
