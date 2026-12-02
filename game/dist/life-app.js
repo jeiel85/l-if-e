@@ -5,6 +5,8 @@ import { CLUES, CUTS, keepsakesOf, moveCut } from './interactions.js';
 const main = document.querySelector('#main');
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let life = null, lives = [], storageOK = true, historyFilter = 'all', viewedRecord = null, noticeTimer, previewTimer;
+// 완성 기록은 바뀔 때만 다시 저장한다. 긴 삶 20개면 수 MB라 행동·입력마다 쓰면 느리고, 읽지 못한 기록을 빈 목록으로 덮어쓸 수 있었다.
+let livesDirty = false, saveTimer = null;
 const routeName = value => ({ undecided: '아직 이름 붙이지 않은 가능성', film: '영화로 이야기를 만드는 사람', writing: '문장으로 이야기를 건네는 사람', balanced: '일과 창작을 함께 이어가는 사람' }[value]);
 const workLabel = key => ({ drafts: '초고', completed: '완성작', shown: '소개한 작품', invitations: '국제 초청' }[key]);
 function notify(text) { const node = document.querySelector('#notice'); node.textContent = text; node.classList.add('visible'); clearTimeout(noticeTimer); noticeTimer = setTimeout(() => node.classList.remove('visible'), 5000); }
@@ -17,19 +19,28 @@ function load() {
     }
     const rawLives = localStorage.getItem(LIVES_KEY);
     if (rawLives) {
-      try { const values = JSON.parse(rawLives); if (!Array.isArray(values)) throw Error('Invalid records'); lives = values.filter(r => r && validLife(r.state) && r.state.finished && typeof r.date === 'string' && Number.isFinite(Date.parse(r.date))).slice(-20).map(r => ({ ...r, state: { ...r.state, keepsakes: keepsakesOf(r.state.keepsakes) } })); if (lives.length !== values.length) notify('일부 기록을 읽지 못해 확인 가능한 삶만 불러왔습니다.'); }
+      try { const values = JSON.parse(rawLives); if (!Array.isArray(values)) throw Error('Invalid records'); lives = values.filter(r => r && validLife(r.state) && r.state.finished && typeof r.date === 'string' && Number.isFinite(Date.parse(r.date))).slice(-20).map(r => ({ ...r, state: { ...r.state, keepsakes: keepsakesOf(r.state.keepsakes) } })); if (lives.length !== values.length) { livesDirty = true; notify('일부 기록을 읽지 못해 확인 가능한 삶만 불러왔습니다.'); } }
       catch { notify('완성한 삶의 기록을 읽지 못했어요. 현재 진행은 계속할 수 있습니다.'); }
     }
   } catch { storageOK = false; notify('브라우저 저장소를 사용할 수 없어 이 창에서만 진행할 수 있어요.'); }
 }
 function persist() {
-  try { if (life) localStorage.setItem(LIFE_KEY, JSON.stringify(life)); localStorage.setItem(LIVES_KEY, JSON.stringify(lives)); }
+  clearTimeout(saveTimer); saveTimer = null;
+  try {
+    if (life) localStorage.setItem(LIFE_KEY, JSON.stringify(life));
+    if (livesDirty) { localStorage.setItem(LIVES_KEY, JSON.stringify(lives)); livesDirty = false; }
+  }
   catch { storageOK = false; notify('기록을 저장하지 못했어요. 이 창에서 계속할 수 있지만 창을 닫으면 새 진행이 사라질 수 있습니다.'); }
 }
+// 공책 제목처럼 연달아 바뀌는 값은 입력이 멈춘 뒤 한 번 저장한다(입력마다 동기 저장하면 저사양 기기에서 글자가 밀림).
+function persistSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 400); }
+const flushPending = () => { if (saveTimer) persist(); };
+addEventListener('pagehide', flushPending);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
 function archive() {
   if (!life?.finished) return;
   const key = `${life.id}:${life.week}:${life.log.length}`;
-  if (!lives.some(r => r.key === key)) { lives.push({ key, date: new Date().toISOString(), state: structuredClone(life) }); lives = lives.slice(-20); }
+  if (!lives.some(r => r.key === key)) { lives.push({ key, date: new Date().toISOString(), state: structuredClone(life) }); lives = lives.slice(-20); livesDirty = true; }
 }
 function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 function start() {
@@ -194,9 +205,9 @@ function openNotebook() {
   document.querySelector('#explore-body').innerHTML = `<span class="eyebrow">YOUR OWN STORY</span><h2 id="explore-title">내 공책의 첫 이야기</h2><p class="notebook-intro">세 장면의 순서를 바꾸고, 당신만의 제목을 붙여보세요.</p><label class="notebook-label" for="book-title">작품 제목 <small>40자까지 · 자동 저장</small></label><input id="book-title" class="book-title-input" maxlength="40" value="${esc(life.keepsakes.title)}" placeholder="어떤 제목을 붙여볼까요?" ${life.finished ? 'readonly' : ''}><ol class="cut-list">${cutMarkup()}</ol><div class="cut-preview"><div class="preview-screen" aria-live="polite"><span class="preview-hint">당신의 순서로 이야기를 상영해 보세요.</span></div><div class="preview-footer"><span class="preview-project">${esc(life.keepsakes.title || '이름 없는 이야기')}</span><button data-book="preview">이야기 재생 ▷</button></div></div><section class="notebook-fragments"><h3>기억 조각 ${life.keepsakes.found.length}/3</h3>${life.keepsakes.found.map(id => `<blockquote><p>${CLUES[id].note}</p></blockquote>`).join('') || '<p>생활 공간의 물건을 살펴보면 기억 조각이 모입니다.</p>'}</section>`;
   const dialog = document.querySelector('#explore-dialog'); if (!dialog.open) dialog.showModal();
 }
-document.querySelector('#explore-dialog').addEventListener('input', event => { if (event.target.id === 'book-title' && life && !life.finished) { life.keepsakes.title = keepsakesOf({ title: event.target.value }).title; document.querySelector('.preview-project').textContent = life.keepsakes.title || '이름 없는 이야기'; persist(); } });
+document.querySelector('#explore-dialog').addEventListener('input', event => { if (event.target.id === 'book-title' && life && !life.finished) { life.keepsakes.title = keepsakesOf({ title: event.target.value }).title; document.querySelector('.preview-project').textContent = life.keepsakes.title || '이름 없는 이야기'; persistSoon(); } });
 function stopPreview() { clearTimeout(previewTimer); const button = document.querySelector('[data-book="preview"]'); if (button) { button.disabled = false; button.textContent = '이야기 재생 ▷'; } }
-document.querySelector('#explore-dialog').addEventListener('close', () => { stopPreview(); refreshBoard(); });
+document.querySelector('#explore-dialog').addEventListener('close', () => { flushPending(); stopPreview(); refreshBoard(); });
 document.querySelector('#explore-dialog').addEventListener('click', event => {
   const button = event.target.closest('button'); if (!button || button.disabled || !life) return;
   if (button.dataset.book === 'open') return openNotebook();
