@@ -9,3 +9,5 @@ Thumbs.db
 .openai/*.local.*
 artifacts/
 /dist/
+test-results/
+playwright-report/

@@ -8,9 +8,15 @@
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test game/tests/*.test.mjs",
+    "e2e": "playwright test",
     "check": "node --check game/dist/app.js && node --check game/dist/story.js && node --check game/dist/interactions.js && node --check game/dist/life-engine.js && node --check game/dist/life-app.js && node --check scripts/serve.mjs && node --check scripts/build.mjs"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "license": "MIT",
-  "author": "jeiel85"
+  "author": "jeiel85",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
 }
